@@ -1,0 +1,47 @@
+# ── 환경변수 ──────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── Python ───────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# ── Node / Frontend ───────────────────────────────
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# ── ML 모델 파일 ──────────────────────────────────
+*.pt
+*.pth
+*.onnx
+*.pkl
+*.bin
+models/
+
+# ── 로그 & 임시 파일 ──────────────────────────────
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# ── IDE ──────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+
+# ── Docker 볼륨 데이터 (로컬 마운트 시) ──────────
+postgres_data/
+redis_data/
+minio_data/
+
+# ── 기타 문서 ──────────────────────────────────────────
+CLAUDE.md
+.cursorignore

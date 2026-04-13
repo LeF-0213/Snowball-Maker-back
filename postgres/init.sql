@@ -22,7 +22,7 @@ BEGIN
              || '7'
              || lpad(to_hex((random() * x'FFF'::int)::int), 3, '0')
              || lpad(to_hex((random() * x'3FFF'::int + x'8000'::int)::int), 4, '0')
-             || lpad(to_hex((random() * x'FFFFFFFFFFFF'::int)::bigint), 12, '0');
+             || lpad(to_hex((random() * x'FFFFFFFFFFFF'::bigint)::bigint), 12, '0');
   RETURN CAST(
     substring(uuid_str, 1, 8)  || '-' ||
     substring(uuid_str, 9, 4)  || '-' ||
@@ -94,6 +94,9 @@ CREATE TABLE IF NOT EXISTS rate_presets (
     annual_volatility   NUMERIC(6,4),          -- 연간 변동성 (원칙 2)
     ter_pct             NUMERIC(6,4),          -- 총비용비율 (원칙 2)
     correlation_group   VARCHAR(50),           -- 상관계수 그룹 (원칙 3)
+    -- 이 프리셋이 어느 계좌 유형에 적합한지 (복수 가능 → JSONB 배열)
+    -- 값: isa_general | isa_mid | isa_simple | pension | irp | cma_rp | cma_mmf | housing_saving | dc | general
+    account_fit         JSONB       NOT NULL DEFAULT '[]',
     is_active           BOOLEAN     NOT NULL DEFAULT TRUE,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -108,6 +111,9 @@ CREATE TABLE IF NOT EXISTS user_risk_profiles (
     profile_type    VARCHAR(50),
     preset_id       UUID        REFERENCES rate_presets(id),
     current_seed    NUMERIC(15,2) DEFAULT 0,   -- 현재 투자 원금
+    -- 사용자가 보유 중인 계좌 유형 목록
+    -- 값: isa_general | isa_mid | isa_simple | pension | irp | cma_rp | cma_mmf | housing_saving | dc | general
+    account_types   JSONB       NOT NULL DEFAULT '[]'
     answers         JSONB,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -182,9 +188,23 @@ CREATE TABLE IF NOT EXISTS tax_config (
     id                  UUID        PRIMARY KEY DEFAULT gen_uuid_v7(),
     user_id             UUID        NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     annual_income       NUMERIC(15,2),
-    pension_savings     NUMERIC(15,2),
-    isa_balance         NUMERIC(15,2),
-    irp_balance         NUMERIC(15,2),
+    -- 연금저축
+    pension_savings     NUMERIC(15,2),           -- 연금저축 납입 잔액 (세액공제 한도 600만)
+    -- IRP
+    irp_balance         NUMERIC(15,2),           -- IRP 납입 잔액 (세액공제 합산 900만)
+    -- ISA (유형별 구분)
+    isa_type            VARCHAR(20),             -- 'isa_general' | 'isa_mid' | 'isa_simple'
+    isa_balance         NUMERIC(15,2),           -- ISA 납입 잔액 (연 2000만 한도)
+    isa_open_date       DATE,                    -- ISA 개설일 (5년 의무 보유 만기 계산용)
+    -- CMA
+    cma_rp_balance      NUMERIC(15,2),           -- CMA RP 잔액 (비상금 운용)
+    cma_mmf_balance     NUMERIC(15,2),           -- CMA MMF 잔액
+    -- 주택청약종합저축
+    housing_saving_balance NUMERIC(15,2),        -- 주택청약 납입 잔액 (소득공제 한도 240만)
+    -- 퇴직연금 DC형
+    dc_balance          NUMERIC(15,2),           -- DC형 적립 잔액
+    -- 비과세 해외펀드
+    overseas_fund_balance NUMERIC(15,2),         -- 비과세 해외펀드 잔액
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -451,7 +471,7 @@ CREATE TABLE IF NOT EXISTS user_brokerage_accounts (
     brokerage        TEXT NOT NULL,       -- 'kis' | 'miraeasset' | 'nh' | 'samsung' | 'shinhan'
     account_number   TEXT,               -- 암호화 저장
     account_nickname TEXT,               -- "내 ISA 계좌"
-    account_type     TEXT,               -- 'isa' | 'pension' | 'irp' | 'general'
+    account_type     TEXT,               -- 'isa_general' | 'isa_mid' | 'isa_simple' | 'pension' | 'irp' | 'cma_rp' | 'cma_mmf' | 'housing_saving' | 'dc' | 'general'
     app_key          TEXT,               -- 암호화 저장
     app_secret       TEXT,               -- 암호화 저장
     access_token     TEXT,               -- 암호화 저장 (24h TTL)
@@ -492,14 +512,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_external_unique
 -- ============================================================
 
 -- 기본 rate_presets (샤프비율·MDD 포함)
-INSERT INTO rate_presets (name, category, expected_rate, risk_level, sharpe_ratio, max_drawdown, annual_volatility, ter_pct, correlation_group)
-VALUES
-    ('국내 주식형',   'stock',  0.0800, 'high',   0.45, -0.50, 0.20, 0.0050, 'korea_equity'),
-    ('글로벌 ETF',    'etf',    0.0700, 'medium', 0.60, -0.40, 0.15, 0.0020, 'global_equity'),
-    ('채권형',        'bond',   0.0350, 'low',    0.80, -0.15, 0.05, 0.0015, 'bond'),
-    ('예금/적금',     'deposit',0.0380, 'safe',   NULL, -0.01, 0.01, NULL,   'cash'),
-    ('부동산 리츠',   'reits',  0.0600, 'medium', 0.50, -0.45, 0.18, 0.0080, 'real_estate')
-ON CONFLICT DO NOTHING;
+INSERT INTO rate_presets (name, category, expected_rate, risk_level, sharpe_ratio, max_drawdown,
+  annual_volatility, ter_pct, correlation_group, account_fit)
+  VALUES
+      ('국내 주식형',   'stock',  0.0800, 'high',   0.45, -0.50, 0.20, 0.0050, 'korea_equity',
+  '["pension","irp","isa_general"]'),
+      ('글로벌 ETF',    'etf',    0.0700, 'medium', 0.60, -0.40, 0.15, 0.0020, 'global_equity',
+  '["isa_mid","pension","irp"]'),
+      ('채권형',        'bond',   0.0350, 'low',    0.80, -0.15, 0.05, 0.0015, 'bond',
+  '["irp","dc","general"]'),
+      ('예금/적금',     'deposit',0.0380, 'safe',   NULL, -0.01, 0.01, NULL,   'cash',
+  '["cma_rp","cma_mmf","housing_saving"]'),
+      ('부동산 리츠',   'reits',  0.0600, 'medium', 0.50, -0.45, 0.18, 0.0080, 'real_estate',
+  '["isa_mid","isa_general","general"]')
 
 -- 기본 역사적 폭락 시나리오
 INSERT INTO crash_scenarios (name, start_date, end_date, peak_to_trough, recovery_months, asset_type, data_source)

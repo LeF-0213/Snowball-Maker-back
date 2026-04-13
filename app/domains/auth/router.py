@@ -10,6 +10,7 @@
 #   PATCH /api/auth/me/password   비밀번호 변경
 # ============================================================
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -21,7 +22,6 @@ from app.domains.auth.schemas import (
     TokenRefreshRequest,
     TokenResponse,
     UserCreate,
-    UserLogin,
     UserResponse,
 )
 
@@ -41,14 +41,19 @@ async def register(data: UserCreate, db: AsyncSession = Depends(get_db)):
     return user # UserResponse.model_validate(user) 자동 수행 (from_attributes=True)
 
 @router.post("/login", response_model=TokenResponse)
-async def login(data: UserLogin, db: AsyncSession = Depends(get_db)):
+async def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),  # Swagger 자물쇠 연동용 (username = 이메일)
+    db: AsyncSession = Depends(get_db),
+):
     """
     로그인.
+    OAuth2PasswordRequestForm 사용: Swagger Authorize 버튼에서 username/password로 직접 로그인 가능.
+    username 필드 = 이메일 주소로 사용.
     성공 시 access_token + refresh_token 반환.
     실패 시 401 - 이메일/비밀번호 불일치 구분 없이 동일 메시지
     """
     try:
-        return await service.login(db, data.email, data.password)
+        return await service.login(db, form_data.username, form_data.password)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 

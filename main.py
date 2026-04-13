@@ -10,23 +10,13 @@
 # 라우터 추가 방법:
 #   해당 도메인 router.py 완성 후 아래 주석 해제 1줄 + include_router 1줄
 # ============================================================
-from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.core.database import check_db_connection
+from app.core.lifespan import lifespan
+from app.core.router import register_routers
 
-# ── 서버 시작/종료 이벤트 ─────────────────────────────────────
-# lifespan: 앱이 시작할 때(yield 전)와 종료할 때(yield 후) 실행할 코드 정의
-# 구 방식(@app.on_event)은 deprecated -> lifespan 사용 권장 (FastAPI 0.93+)
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # ⎯ 시작 시 DB 연결 확인 ⎯
-    await check_db_connection() # PostgreSQL + pgvector 연결 확인
-    yield
-    # ⎯ 종료 시 ⎯
-    
 # ── FastAPI 앱 인스턴스 생성 ────────────────────────────────────
 app = FastAPI(
     title="스노우볼 메이커 API",
@@ -55,11 +45,5 @@ app.add_middleware(
 async def health_check():
     return {"status": "ok", "version": "0.1.0"}
 
-# ============================================================
-# 도메인 라우터
-# 순서: 의존성 낮은 것부터 (auth가 모든 도메인의 기반)
-# ============================================================
-
-# ── 2단계: 인증 ───────────────────────────────────────────────
-from app.domains.auth.router import router as auth_router
-app.include_router(auth_router, prefix="/api/auth", tags=["Auth"])
+# ── 도메인 라우터 등록 ────────────────────────────────────────
+register_routers(app)

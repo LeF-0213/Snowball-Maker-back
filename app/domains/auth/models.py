@@ -47,11 +47,11 @@ class RefreshToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
 
     user_id: Mapped[str] = mapped_column(
-        UUID(as_uuid=False), ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
 
     # 토큰 사용 상태 관리
-    is_revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_revoked: Mapped[bool] = mapped_column("revoked", Boolean, default=False, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,

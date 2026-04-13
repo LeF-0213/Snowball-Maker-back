@@ -22,11 +22,6 @@ class UserCreate(BaseModel):
             raise ValueError("비밀번호에 영문이 포함되어야 한다.")
         return v
 
-# ── 로그인 요청 스키마 ────────────────────────────────
-class UserLogin(BaseModel):
-    email: EmailStr
-    password: str
-
 # ── 비밀번호 변경 요청 ───────────────────────────────
 class PasswordChange(BaseModel):
     current_password: str

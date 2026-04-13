@@ -136,7 +136,7 @@ async def register(db: AsyncSession, data: UserCreate) -> User:
     3. User 레코드 저장
     """
     # 이메일 중복 확인
-    existing = await db.execute(select(User.email == data.email))
+    existing = await db.execute(select(User).where(User.email == data.email))
     if existing.scalar_one_or_none():
         raise ValueError("이미 사용 중인 이메일입니다.")
 

@@ -13,6 +13,7 @@ sqlalchemy==2.0.30
 asyncpg==0.29.0                  # PostgreSQL 비동기 드라이버
 alembic==1.13.1                  # DB 마이그레이션
 pgvector==0.2.5                  # pgvector 클라이언트
+greenlet>=3.0.0  
 
 # ── 인증 ───────────────────────────────────────────────────
 bcrypt==4.1.3
